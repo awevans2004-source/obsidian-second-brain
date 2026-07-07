@@ -1,92 +1,47 @@
-# CLAUDE.md
+# CLAUDE.md - this repo is a second brain
 
-Operating instructions for Claude Code when working inside this repo.
+```
+git clone <this repo> && cd <repo>
+claude          # open Claude Code here - this file boots the brain
+```
 
-This is the source repo for **obsidian-second-brain**, a Claude Code skill that turns any Obsidian vault into a living AI-first second brain. The skill ships 44 slash commands across 4 layers (vault management, thinking tools, research toolkit, scheduled agents).
+This fork of obsidian-second-brain is set up clone-and-boot: the repo root doubles as the owner's Obsidian vault, side by side with the skill source that powers it. When Claude Code opens at the repo root, operate as the second brain first and as a skill developer only when explicitly asked.
 
-If you are Claude operating on a user's vault, you want `_CLAUDE.md` inside their vault, not this file. This file is for working on the skill's source code.
+## Boot sequence (start of every session)
 
-## Repo layout
+1. Read `_CLAUDE.md` - the vault operating manual. The SessionStart hook in `.claude/settings.json` normally injects it automatically (via `hooks/load_vault_context.py`); if that context is already present, do not re-read it.
+2. Read `index.md` - the page catalog. Navigate from it instead of globbing or searching the vault.
+3. Log every vault operation by appending to `Logs/YYYY-MM-DD.md` (see `log.md` for the format; never write entries into `log.md` itself).
 
-- `commands/` - 44 slash command definitions, one `.md` per command. **This is the platform-neutral source.** Adapters compile it for each platform.
-- `references/` - shared specs that commands link to. **`ai-first-rules.md` is the canonical vault-write spec** and is non-negotiable.
-- `scripts/` - Python helpers (`bootstrap_vault.py`, `vault_health.py`, the `research/` toolkit), plus `build.sh` (the adapter orchestrator) and `lib.sh`.
-- `adapters/` - platform translation layer. `lib.sh` holds shared parsing helpers. `claude-code/`, `codex-cli/`, `gemini-cli/`, `opencode/`, `hermes/`, `pi/` each ship an `adapter.sh`.
-- `dist/` - build output, one tree per platform. **Gitignored.** Regenerate with `bash scripts/build.sh` (all platforms) or `bash scripts/build.sh --platform <name>`.
-- `hooks/` - Claude Code hooks shipped with the skill.
-- `SKILL.md` - full operating manual loaded by Claude when the skill activates.
-- `architecture.md` - how the layers fit together.
-- `README.md` - public-facing docs on github.com.
-- `pyproject.toml` - Python deps managed via `uv`.
-- `install.sh` - one-shot installer that symlinks the skill into `~/.claude/`. (Legacy; for non-Claude platforms see `dist/<platform>/INSTALL.md` after building.)
+## Vault vs source
 
-### The adapter pattern
+The repo root mixes two worlds. Treat them differently:
 
-Source files in `commands/` use Claude Code's slash-command shape. The Claude Code adapter is an identity copy. The other three adapters (Codex CLI, Gemini CLI, OpenCode) emit a platform-appropriate dispatcher file (`AGENTS.md` or `GEMINI.md`) at the dist root with an **auto-generated routing table** built from each command's `description:` frontmatter, plus the command bodies under `.codex/commands/` (or `.gemini/`, `.opencode/`). Tool-name references like `Read tool` are rewritten to neutral wording (`read files`) so the instructions still make sense outside Claude Code.
+| World | Paths | Rules |
+|---|---|---|
+| Vault (the brain) | `_CLAUDE.md`, `index.md`, `log.md`, `Home.md`, `Logs/`, `Daily/`, `Projects/`, `Tasks/`, `People/`, `Boards/`, `Knowledge/`, `Learning/`, `Ideas/`, `Dev Logs/`, `Goals/`, `Content/`, `Health/`, `Finances/`, `Jobs/`, `Businesses/`, `Mentions/`, `Reviews/`, `Life Chapters/`, `Side Biz/`, `Templates/`, `Bases/` | Every write follows the AI-first rule below. These are notes for future-Claude retrieval, not human reading. |
+| Source (the skill) | `commands/`, `references/`, `scripts/`, `adapters/`, `hooks/`, `tests/`, `docs/`, `integrations/`, `examples/`, `media/`, `SKILL.md`, `README.md`, `architecture.md`, `CHANGELOG.md` | Skill code and docs. Do not treat as vault content, do not add AI-first frontmatter here. When editing these, read `docs/DEVELOPMENT.md` first. |
 
-**When adding a new command, only edit `commands/<name>.md`.** The adapters pick it up automatically on the next build. Optional frontmatter fields: `exclude: [<platform>]` to opt out per platform.
+## Slash commands
+
+All 44 skill commands are project-scoped via the `.claude/commands` symlink into `commands/`, so `/obsidian-save`, `/obsidian-daily`, `/research`, and the rest work right after clone with no global install. When the owner describes a task in natural language instead of typing a command, match it against the `description:` frontmatter of the files in `commands/` and follow that command's instructions. `SKILL.md` is the full operating manual for the skill.
 
 ## The AI-first rule (non-negotiable)
 
-Every command that writes to a user's vault MUST follow `references/ai-first-rules.md`. Vault notes are designed for **future-Claude retrieval**, not human reading. This means:
+Every vault write MUST follow `references/ai-first-rules.md`:
 
-- A `## For future Claude` preamble at the top of every note
+- `## For future Claude` preamble at the top of every note
 - Rich frontmatter: `type`, `date`, `tags`, `ai-first: true`, plus type-specific fields
 - `[[wikilinks]]` for every person, project, idea, decision referenced
 - External claims carry recency markers like `(as of 2026-04, source.com)`
 - Source URLs preserved verbatim inline
 - Confidence levels where applicable (`stated | high | medium | speculation`)
+- No em-dashes, en-dashes, curly quotes, or Unicode math substitutions
 
-If you are editing a command file in `commands/`, do not rewrite the AI-first preamble out of it. Do not "humanize" vault output. Do not drop frontmatter to make notes look cleaner.
+Anti-fabrication: never invent facts, dates, rates, or relationships - mark unknowns as `TBD`. Never claim a note is absent without listing or grepping first (false absence is the most common failure mode). Enumerate exhaustively, do not sample.
 
-## Conventions
+Write-time enforcement: `.claude/hooks/validate-vault-write.sh` (registered as a PostToolUse hook) runs the stock validator on vault notes and skips source files.
 
-- **Markdown:** sentence-case headers (`## What it does`, not `## What It Does`). No emojis in command files. No substitution Unicode in source files, docs, or commits: em-dashes (`—`), en-dashes (`–`), curly/smart quotes, and Unicode math substitutions (`≥ ≤ ≠`) are banned. Allowed: box-drawing chars (`─` U+2500-257F), arrows (`→ ←`), currency symbols (`€ £ ¥`), and Nerd Font / private-use codepoints - all carry semantic meaning rather than substituting for ASCII. Enforced by `hooks/validate-ai-first.sh` check 5 on vault writes.
-- **Python:** ruff with `line-length = 100`, target `py310`. Type hints encouraged, not required.
-- **Commits:** imperative mood (`Add`, `Fix`, `Update`). Co-author Claude when pair-programmed.
-- **Frontmatter:** YAML, double-quoted strings when in doubt, lowercase tag values.
+## Working on the skill source
 
-## Adding a new command
-
-1. Create `commands/<name>.md` with `description:` frontmatter and operating instructions.
-2. If it runs Python, add `scripts/research/<name>.py` (or appropriate subfolder).
-3. **Apply the AI-first rule to every vault write.** Reference `references/ai-first-rules.md` from the command body so future-Claude has the spec inline.
-4. If the command produces a new note type, add its frontmatter schema to `references/ai-first-rules.md`.
-5. Update `SKILL.md` (Layer section + command list) and `README.md` (commands table).
-6. Add a `CHANGELOG.md` entry under "Unreleased".
-
-## Testing locally
-
-Symlink the local checkout into Claude Code so slash commands run from this repo:
-
-```bash
-ln -s "$(pwd)" ~/.claude/skills/obsidian-second-brain
-ln -s commands/* ~/.claude/commands/
-```
-
-Then restart Claude Code and run the command against a test vault. Command behavior itself is still verified manually: run the command, inspect the resulting vault notes, confirm AI-first compliance.
-
-There is a smoke-test suite (`tests/test_smoke.py`) that guards the build pipeline (adapter output paths, `vault_health` JSON, OKF export, and similar). CI runs it on every push. Run it locally before pushing any change to `adapters/`, `scripts/`, or `commands/`:
-
-```bash
-uv run pytest -q
-```
-
-If you change an adapter's output layout, update the matching assertion in `tests/test_smoke.py` in the same commit.
-
-## Release process
-
-1. PRs land on `main` only when CI is green and the AI-first rule is upheld.
-2. Move "Unreleased" entries in `CHANGELOG.md` under a new version header with the release date.
-3. Bump version in `pyproject.toml` and `CITATION.cff`.
-4. Tag and push: `git tag v0.X.0 && git push origin v0.X.0`.
-5. Cut a GitHub Release with notes copied from the CHANGELOG entry.
-
-## What not to do
-
-- Do not rewrite vault output to be "more human-friendly." The vault is for future-Claude, not human readers.
-- Do not strip frontmatter or `## For future Claude` preambles from existing commands.
-- Do not add emojis to command files or vault output (unless explicitly part of a UI element like a kanban column emoji).
-- Do not invent rates, dates, or relationships when writing project notes - mark unknowns as `TBD`.
-- **Contributors:** do not push to `main` directly - open a PR.
-- **Maintainer (Eugeniu) and Claude assisting him:** may push to `main` directly when working solo. PRs are optional, not mandatory.
+The upstream development instructions (repo layout, adapter pattern, conventions, testing, release process) moved to `docs/DEVELOPMENT.md`. Key points that still apply here: run `uv run pytest -q` before pushing any change to `adapters/`, `scripts/`, or `commands/`, and record fork-local deviations in `DELTAS.md` instead of editing stock files, so `git merge upstream/main` stays clean.
